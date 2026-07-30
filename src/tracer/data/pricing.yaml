@@ -1,0 +1,240 @@
+# Versioned pricing table.
+#
+# Rates are USD per 1,000,000 tokens.
+#
+# Each model holds a LIST of rate entries, each with an `effective` date.
+# Pricing a call means picking the entry with the latest `effective` date that
+# is <= the call's timestamp. This is why the table is data and not code: rates
+# change, introductory pricing expires, and a cost report run today over last
+# quarter's traces must use last quarter's rates.
+#
+# An entry is either FLAT (`input`/`output` directly) or TIERED (a `tiers` list,
+# each with a `max_prompt_tokens` ceiling; the last omits it — the unbounded
+# band). Tiers model a prompt-size cliff: the band the prompt falls into sets the
+# rate for the whole call. See the `google` block.
+#
+# Sources: Anthropic public pricing. Update `effective` entries, never edit
+# historical ones in place — that silently rewrites past cost reports.
+
+version: 1
+
+# The SAME model served through a different cloud is still that model. These
+# aliases mean a Bedrock- or Azure-hosted call is priced, not reported as an
+# unknown model. (The *span* still records the real platform, so you can still
+# split Bedrock spend from direct-API spend — see `tracer.platform`.)
+provider_aliases:
+  bedrock: anthropic
+  vertex: anthropic
+  foundry: anthropic
+  azure: openai        # Azure OpenAI serves OpenAI models
+
+providers:
+  anthropic:
+    multipliers:
+      # Cache reads are ~10x cheaper than base input; cache writes cost more
+      # than base. Ignoring these misprices a cached agent by an order of
+      # magnitude, which is why they are first-class here.
+      cache_read: 0.1
+      cache_write_5m: 1.25
+      cache_write_1h: 2.0
+      batch: 0.5
+
+    models:
+      claude-opus-4-8:
+        - effective: 2026-01-01
+          input: 5.00
+          output: 25.00
+
+      claude-opus-4-7:
+        - effective: 2026-01-01
+          input: 5.00
+          output: 25.00
+
+      claude-opus-4-6:
+        - effective: 2026-01-01
+          input: 5.00
+          output: 25.00
+
+      claude-sonnet-5:
+        # Introductory pricing runs through 2026-08-31, then reverts to list.
+        # This is the table's canary: if the date logic is wrong, this model
+        # prices wrong.
+        - effective: 2026-01-01
+          input: 2.00
+          output: 10.00
+        - effective: 2026-09-01
+          input: 3.00
+          output: 15.00
+
+      claude-sonnet-4-6:
+        - effective: 2026-01-01
+          input: 3.00
+          output: 15.00
+
+      claude-haiku-4-5:
+        - effective: 2026-01-01
+          input: 1.00
+          output: 5.00
+
+      claude-fable-5:
+        - effective: 2026-01-01
+          input: 10.00
+          output: 50.00
+
+      claude-mythos-5:
+        - effective: 2026-01-01
+          input: 10.00
+          output: 50.00
+
+  # ---------------------------------------------------------------------
+  # Self-hosted inference: vLLM, Ollama, TGI, LM Studio.
+  #
+  # Detected automatically from the client's base_url (localhost / private IP).
+  # Rates are zero because there is no per-token bill — you already paid for the
+  # GPU.
+  #
+  # NOTE THE MODELLING GAP: for self-hosted models the real cost is GPU-hours,
+  # not tokens, and this Cost model cannot express that. A $0.00 cost here is
+  # *honest* (you are not billed per token) but *incomplete* (the inference was
+  # not free). The right metrics for self-hosted are utilization-shaped — GPU
+  # busy %, KV-cache occupancy, queue depth, batch size, tokens/sec/GPU — which
+  # is a USE-style infra concern, not a per-call one. Tracking cost-per-token
+  # here would require amortizing GPU spend over throughput, which is a Phase 6
+  # (FinOps) problem, not something the per-span cost engine should guess at.
+  #
+  # `default` matches ANY model name under this provider, so you do not have to
+  # enumerate every local checkpoint you ever load.
+  local:
+    multipliers:
+      cache_read: 0.0
+      cache_write_5m: 0.0
+      cache_write_1h: 0.0
+      batch: 1.0
+    models:
+      default:
+        - effective: 2026-01-01
+          input: 0.00
+          output: 0.00
+
+  # ---------------------------------------------------------------------
+  # OpenAI.  (Azure OpenAI prices through the `azure -> openai` alias above.)
+  #
+  # Rates are the published list prices for the STANDARD (non-batch) tier, in
+  # USD per 1M tokens, believed accurate as of early 2026 — VERIFY against
+  # https://openai.com/api/pricing before trusting a bill. Update with a new
+  # `effective` row when they change; never edit a historical row in place.
+  #
+  # OpenAI discounts cached input ~50% and does not bill a separate cache-WRITE
+  # surcharge, so cache_write is 1.0 (writing costs the normal input rate).
+  # The response model is a dated snapshot (`gpt-4o-2024-11-20`); the engine
+  # strips the trailing date, so only the family needs a row here.
+  openai:
+    multipliers:
+      cache_read: 0.5
+      cache_write_5m: 1.0
+      cache_write_1h: 1.0
+      batch: 0.5
+    models:
+      gpt-4o:
+        - effective: 2026-01-01
+          input: 2.50
+          output: 10.00
+      gpt-4o-mini:
+        - effective: 2026-01-01
+          input: 0.15
+          output: 0.60
+      gpt-4.1:
+        - effective: 2026-01-01
+          input: 2.00
+          output: 8.00
+      gpt-4.1-mini:
+        - effective: 2026-01-01
+          input: 0.40
+          output: 1.60
+      gpt-4.1-nano:
+        - effective: 2026-01-01
+          input: 0.10
+          output: 0.40
+      o3:                       # verify — o3 pricing was cut sharply in 2025
+        - effective: 2026-01-01
+          input: 2.00
+          output: 8.00
+      o4-mini:
+        - effective: 2026-01-01
+          input: 1.10
+          output: 4.40
+
+  # ---------------------------------------------------------------------
+  # Google Gemini.
+  #
+  # USD per 1M tokens, list price, believed accurate as of early 2026 — VERIFY
+  # against https://ai.google.dev/pricing. Gemini discounts cached (context-
+  # cached) input ~75%, so cache_read is 0.25.
+  #
+  # PROMPT-SIZE TIERS: Gemini charges a higher rate once the prompt crosses a
+  # token threshold (128k on 1.5, 200k on 2.5). That is a CLIFF on prompt size —
+  # the whole call is billed at the crossed band, not just the tokens above the
+  # line — so models that have it list `tiers` with a `max_prompt_tokens` ceiling
+  # each; the last tier omits the ceiling (it is the unbounded band above it).
+  google:
+    multipliers:
+      cache_read: 0.25
+      cache_write_5m: 1.0
+      cache_write_1h: 1.0
+      batch: 0.5
+    model_aliases:
+      # Gemini appends a revision suffix that is not a date, so the snapshot
+      # stripper does not catch it — map the common ones onto their family.
+      gemini-1.5-pro-001: gemini-1.5-pro
+      gemini-1.5-pro-002: gemini-1.5-pro
+      gemini-1.5-flash-001: gemini-1.5-flash
+      gemini-1.5-flash-002: gemini-1.5-flash
+      gemini-2.0-flash-001: gemini-2.0-flash
+    models:
+      gemini-2.5-pro:           # verify — tiered at 200k prompt tokens
+        - effective: 2026-01-01
+          tiers:
+            - max_prompt_tokens: 200000
+              input: 1.25
+              output: 10.00
+            - input: 2.50       # prompts > 200k
+              output: 15.00
+      gemini-2.5-flash:         # flat — no prompt-size tier
+        - effective: 2026-01-01
+          input: 0.30
+          output: 2.50
+      gemini-2.0-flash:
+        - effective: 2026-01-01
+          input: 0.10
+          output: 0.40
+      gemini-2.0-flash-lite:
+        - effective: 2026-01-01
+          input: 0.075
+          output: 0.30
+      gemini-1.5-pro:           # tiered at 128k prompt tokens
+        - effective: 2026-01-01
+          tiers:
+            - max_prompt_tokens: 128000
+              input: 1.25
+              output: 5.00
+            - input: 2.50       # prompts > 128k
+              output: 10.00
+      gemini-1.5-flash:
+        - effective: 2026-01-01
+          tiers:
+            - max_prompt_tokens: 128000
+              input: 0.075
+              output: 0.30
+            - input: 0.15       # prompts > 128k
+              output: 0.60
+
+  # ---------------------------------------------------------------------
+  # Everything else (DeepSeek hosted API, Mistral API, Cohere, xAI, and the
+  # long tail) is left UNPRICED on purpose.
+  #
+  # An unknown model fails open: cost comes back as None, a warning is logged,
+  # and the (provider, model) pair lands in `table.unknown_models` so it can be
+  # surfaced as a metric. A missing cost is recoverable; a wrong one quietly
+  # corrupts every report it touches — and these providers change price often
+  # enough that a stale number here would be a lie. Add them in the shape above,
+  # from the provider's current pricing page, when you actually call them.

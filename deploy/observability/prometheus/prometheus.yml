@@ -1,0 +1,19 @@
+# Prometheus scrape config for Tracer.
+#
+# CHANGE `targets` below to wherever your app exposes Tracer's /metrics.
+#   * App on the host (outside Docker):  host.docker.internal:9464
+#   * App in this compose network:       <service-name>:9464
+#   * Multiple gunicorn/uvicorn workers each exposing their own port:
+#       list every port, or put them behind one target and use multiprocess mode.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: tracer
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - host.docker.internal:9464
+        labels:
+          service: my-agent-app     # relabel to name your service in Grafana

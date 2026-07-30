@@ -1,0 +1,98 @@
+# Copy to `tracer.yaml` and edit. Tracer finds it automatically on init().
+#
+#   import tracer
+#   tracer.init()
+#   tracer.instrument_all()
+#
+# Precedence (last wins):  this file  ->  TRACER_* env vars  ->  tracer.init(...) args
+
+environment: dev              # dev | staging | prod
+release: 0.1.0
+git_sha: ${GIT_SHA}           # ${VAR} is expanded from the environment
+
+# Sinks fan out. One failing never affects another, and none can affect your app.
+exporters:
+
+  # --- Local dev: one readable line per span --------------------------------
+  - type: console
+    # verbose: true           # also dump the full span as JSON
+
+  # --- Any OpenTelemetry backend -------------------------------------------
+  # This ONE exporter reaches Langfuse, Phoenix, Jaeger, Tempo, Grafana, Datadog.
+  # Swap the endpoint; there is no vendor SDK to install.
+  #
+  # Local Jaeger:  docker run --rm -p 16686:16686 -p 4318:4318 \
+  #                  jaegertracing/all-in-one:latest
+  #
+  # - type: otlp
+  #   endpoint: http://localhost:4318/v1/traces
+  #   service_name: my-agent
+  #
+  # Langfuse:
+  # - type: otlp
+  #   endpoint: https://cloud.langfuse.com/api/public/otel
+  #   headers:
+  #     Authorization: "Basic ${LANGFUSE_KEY}"   # secrets stay in the env
+  #
+  # Phoenix:
+  # - type: otlp
+  #   endpoint: http://localhost:6006/v1/traces
+
+  # --- JSONL to stdout (pipe into jq, or tail to a file) --------------------
+  # - type: json
+
+# --- Sampling --------------------------------------------------------------
+# Defaults are environment-aware: dev keeps everything; prod uses the block below.
+#
+# The key idea: payload sampling and span sampling are SEPARATE.
+#   span_rate    = what fraction of traces are exported at all.  Keep at 1.0.
+#   payload_rate = what fraction keep prompts/completions.       Sample this hard.
+#
+# Every span carries tokens and cost (a few integers — cheap). Only the TEXT is
+# expensive and sensitive. So at payload_rate 0.1 you store 10% of the prompts
+# but 100% of the spend: your cost dashboard stays EXACT, not extrapolated.
+#
+# Dropping spans (span_rate < 1.0) makes cost an estimate. Only do it if span
+# volume itself is the problem.
+#
+# sampling:
+#   mode: probabilistic       # probabilistic | always_on | no_payloads
+#   payload_rate: 0.1
+#   span_rate: 1.0
+#
+#   # Uniform sampling never shows you the rare failure — a 10% sample of a 0.5%
+#   # refusal is a refusal you effectively never see. These are kept at ANY rate.
+#   always_keep_errors: true
+#   always_keep_silent_failures: true   # max_tokens / refusal / context exceeded
+#   always_keep_cache_misses: true
+#
+# mode: no_payloads  ->  metrics and structure only, never any prompt text.
+#                        The right choice for a regulated environment.
+
+# --- Redaction -------------------------------------------------------------
+# ON by default, in EVERY environment including dev. Runs as the LAST processor,
+# immediately before export — so it is structurally impossible for an exporter to
+# receive an unredacted payload.
+#
+# Detects: emails, phones, SSNs, credit cards (Luhn-validated, so your 16-digit
+# order IDs survive), IPs, private keys, JWTs, and API keys for AWS / Anthropic /
+# OpenAI / GitHub / Slack / bearer tokens.
+#
+# redaction:
+#   enabled: true             # setting false exports raw prompts. Don't.
+#   hash_suffix: true         # [REDACTED:EMAIL:a1b2] — lets you see the SAME value
+#                             # appeared twice, without revealing what it was
+#   deny_keys:                # always redact these keys' values, whatever they hold
+#     - internal_customer_ref
+#     - account_number
+
+# Export tuning. Defaults shown — you rarely need to touch these.
+# batch:
+#   max_queue_size: 2048      # spans are DROPPED, never blocked, when full
+#   max_batch_size: 128
+#   flush_interval_s: 2.0
+#   max_retries: 2
+#   retry_backoff_s: 0.5
+#   circuit_threshold: 5      # consecutive failed batches before the breaker opens
+#   circuit_cooldown_s: 30.0  # ...then stop trying for this long
+#   shutdown_timeout_s: 5.0

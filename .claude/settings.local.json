@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(.venv/bin/python -m pytest -q)",
+      "Bash(.venv/bin/python -m pytest tests/test_fork_safety.py -v)",
+      "Bash(.venv/bin/python -)",
+      "Bash(.venv/bin/python -m pytest tests/test_fork_safety.py -q)",
+      "Bash(.venv/bin/python example_codes/03_langchain_chain.py)",
+      "Bash(.venv/bin/python example_codes/04_langgraph_agent.py)",
+      "Bash(.venv/bin/python example_codes/_08_langgraph_agent_gpt_4o.py)",
+      "Bash(.venv/bin/python -m pytest tests/test_pricing.py -q)",
+      "Bash(.venv/bin/python -c \"import prometheus_client as p; print\\('yes', p.__version__\\)\")",
+      "Bash(.venv/bin/python -c \"import prometheus_client as p; print\\('prometheus_client', p.__version__\\)\")",
+      "Bash(.venv/bin/python -c ' *)",
+      "Bash(.venv/bin/python -m pytest tests/test_prometheus.py -q)",
+      "Bash(.venv/bin/python example_codes/09_prometheus_mount.py)"
+    ]
+  }
+}

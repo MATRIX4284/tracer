@@ -1,0 +1,79 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "tracer"
+version = "0.3.0"
+description = "Observability layer for LLM and agent stacks"
+readme = "README.md"
+requires-python = ">=3.10"
+# The CORE runtime imports exactly three third-party packages. Everything else
+# — every provider SDK, every framework, the OTLP exporter — is imported lazily
+# and behind a guard, so it is an OPTIONAL extra, never a core dependency. A user
+# who only traces Anthropic must not be forced to install crewai.
+dependencies = [
+    "pydantic>=2.7",
+    "pyyaml>=6.0",
+    "wrapt>=1.16",
+]
+
+[project.optional-dependencies]
+# --- provider SDKs: install only what you actually call ---
+# Tracer instruments whichever SDK is already in your app; these extras exist so
+# you can `pip install tracer[anthropic]` and get exactly that.
+anthropic = ["anthropic>=0.40"]
+openai = ["openai>=1.50"]      # also covers vLLM/Ollama/Groq/Together/DeepSeek/Azure
+gemini = ["google-genai>=0.3"]
+
+# --- frameworks ---
+langchain = ["langchain-core>=0.3"]   # covers LangGraph too (it runs on langchain-core)
+langgraph = ["langchain-core>=0.3", "langgraph>=0.2"]
+crewai = ["crewai>=0.80"]
+
+# --- the OTLP exporter (ship traces to Langfuse / Jaeger / Grafana / Datadog) ---
+otel = [
+    "opentelemetry-sdk>=1.25",
+    "opentelemetry-exporter-otlp-proto-http>=1.25",
+]
+
+# --- the Prometheus exporter (live metrics for a Grafana dashboard) ---
+prometheus = ["prometheus-client>=0.20"]
+
+# --- everything, for a one-line install of the whole surface ---
+all = [
+    "anthropic>=0.40",
+    "openai>=1.50",
+    "google-genai>=0.3",
+    "langchain-core>=0.3",
+    "langgraph>=0.2",
+    "crewai>=0.80",
+    "opentelemetry-sdk>=1.25",
+    "opentelemetry-exporter-otlp-proto-http>=1.25",
+    "prometheus-client>=0.20",
+]
+
+# --- dev: MUST install every provider/framework, or that provider's tests
+#     silently skip (they use pytest.importorskip) and the suite looks green
+#     while a whole integration goes untested. google-genai was missing here,
+#     which meant the 14 Gemini tests never ran on a fresh dev install. ---
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "anthropic>=0.40",
+    "openai>=1.50",
+    "google-genai>=0.3",
+    "langchain-core>=0.3",
+    "langgraph>=0.2",
+    "crewai>=0.80",
+    "opentelemetry-sdk>=1.25",
+    "opentelemetry-exporter-otlp-proto-http>=1.25",
+    "prometheus-client>=0.20",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tracer"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"

@@ -1,0 +1,13 @@
+# Auto-loads every dashboard JSON in /var/lib/grafana/dashboards.
+apiVersion: 1
+
+providers:
+  - name: Tracer
+    orgId: 1
+    folder: Tracer
+    type: file
+    disableDeletion: false
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false

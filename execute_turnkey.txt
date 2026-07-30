@@ -1,0 +1,169 @@
+ execute the turn key application with promtheus and grafana dashboard
+Two things in your message — let me handle the clear one fully, and flag the other.
+
+First, the credit-card line: I'm not sure what that refers to in Tracer — there's nothing in this project about credit cards or billing. If you mean paying a model provider (Anthropic/OpenAI/Azure API billing), that's done in their console, not in Tracer — Tracer only reads usage and prices it. If you meant something else, tell me and I'll help.
+
+Now the turnkey Prometheus + Grafana runbook. One thing the stack needs is a process actually emitting metrics on :9464 — so let me give you a ready-to-run live traffic generator and verify it works before handing it over.
+
+Write 10_prometheus_live.py
+83 lines
+"""10. Live-metrics generator for the turnkey Prometheus + Grafana stack.
+
+A long-running process that exposes Tracer's metrics on :9464 and keeps driving
+agent traffic, so the Grafana dashboard has something live to show. Offline — the
+LLM transport is stubbed, no API key, no spend.
+
+    pip install "tracer[prometheus]"
+    python example_codes/10_prometheus_live.py        # leave it running
+
+Then, in another terminal:
+    cd deploy/observability && docker compose up -d
+    open http://localhost:3000   (admin / admin)  ->  the Tracer dashboard
+
+Prometheus (in Docker) scrapes host.docker.internal:9464, which is THIS process.
+Ctrl+C to stop.
+"""
+
+from __future__ import annotations
+
+import random
+import time
+
+import anthropic
+from anthropic.types import Message, TextBlock, Usage
+
+import tracer
+from tracer.exporters import PrometheusExporter
+
+PORT = 9464
+
+# Expose /metrics on :9464 for Prometheus to scrape.
+tracer.init(exporters=[PrometheusExporter(port=PORT)], environment="dev")
+tracer.instrument_all()
+tracer.bind(feature="support-agent")
+
+client = anthropic.Anthropic(api_key="not-used")
+
+
+def _reply(text="Refund issued.", *, out=80, cache_read=8_000, stop="end_turn"):
+    return Message(
+        id="m", type="message", role="assistant", model="claude-opus-4-8",
+        content=[TextBlock(type="text", text=text)], stop_reason=stop, stop_sequence=None,
+        usage=Usage(input_tokens=1_000, output_tokens=out,
+                    cache_read_input_tokens=cache_read, cache_creation_input_tokens=0))
+
+
+@tracer.tool()
+def lookup_order(order_id: str):
+    time.sleep(random.uniform(0.02, 0.12))   # a real tool varies
+    return {"order": order_id, "status": "shipped"}
+
+
+@tracer.agent("support-agent")
+def handle(question: str) -> str:
+    client.messages.create(model="claude-opus-4-8", max_tokens=200,
+                           messages=[{"role": "user", "content": question}])
+    lookup_order(f"A-{random.randint(100, 999)}")
+    client.messages.create(model="claude-opus-4-8", max_tokens=200,
+                           messages=[{"role": "user", "content": "confirm"}])
+    return "resolved"
+
+
+if __name__ == "__main__":
+    print(f"Tracer metrics live on http://localhost:{PORT}/metrics — Ctrl+C to stop.")
+    print("Start the stack:  cd deploy/observability && docker compose up -d\n")
+    n = 0
+    try:
+        while True:
+            n += 1
+            # Mostly healthy; sprinkle a silent failure (truncation) now and then
+            # so the 'silent failures' panel has data.
+            if n % 7 == 0:
+                client.messages._post = lambda *a, **k: _reply("The refund", out=5, cache_read=0, stop="max_tokens")
+            else:
+                client.messages._post = lambda *a, **k: _reply()
+            handle("where is my refund?")
+            if n % 10 == 0:
+                print(f"  {n} agent runs driven...")
+            time.sleep(random.uniform(0.3, 0.8))
+    except KeyboardInterrupt:
+        print("\nstopping.")
+        tracer.get_tracer().flush()
+Now verify it actually serves live metrics on :9464 — start it in the background, scrape, then stop:
+
+Bash Start live generator, scrape :9464, stop it
+IN
+cd /Users/kaustavmukherjee/PROJECTS/tracer
+# start the live generator in the background
+.venv/bin/python example_codes/10_prometheus_live.py > /tmp/tracer_live.log 2>&1 &
+GEN_PID=$!
+sleep 4
+echo "=== scrape http://localhost:9464/metrics (what Prometheus will pull) ==="
+.venv/bin/python -c "
+import urllib.request
+body = urllib.request.urlopen('http://localhost:9464/metrics', timeout=5).read().decode()
+for line in body.splitlines():
+    if line.startswith('tracer_') and '_bucket' not in line and '_created' not in line:
+        print(' ', line)
+" 2>&1 | head -30
+kill $GEN_PID 2>/dev/null
+echo "--- generator stopped (pid $GEN_PID) ---"
+
+OUT
+=== scrape http://localhost:9464/metrics (what Prometheus will pull) ===
+  tracer_spans_total{kind="llm",status="ok"} 4.0
+  tracer_spans_total{kind="tool",status="ok"} 2.0
+  tracer_spans_total{kind="agent",status="ok"} 2.0
+  tracer_pii_detected_total 0.0
+  tracer_llm_requests_total{model="claude-opus-4-8",provider="anthropic",status="ok"} 4.0
+  tracer_llm_tokens_total{kind="input",model="claude-opus-4-8",provider="anthropic"} 4000.0
+  tracer_llm_tokens_total{kind="output",model="claude-opus-4-8",provider="anthropic"} 320.0
+  tracer_llm_tokens_total{kind="cache_read",model="claude-opus-4-8",provider="anthropic"} 32000.0
+  tracer_llm_cost_usd_total{model="claude-opus-4-8",provider="anthropic"} 0.044
+  tracer_llm_duration_ms_count{model="claude-opus-4-8",provider="anthropic"} 4.0
+  tracer_llm_duration_ms_sum{model="claude-opus-4-8",provider="anthropic"} 4.065
+  tracer_agent_runs_total{agent="support-agent",outcome="succeeded"} 2.0
+  tracer_agent_duration_ms_count{agent="support-agent"} 2.0
+  tracer_agent_duration_ms_sum{agent="support-agent"} 232.08999999999997
+  tracer_tool_calls_total{status="ok",tool="lookup_order"} 2.0
+  tracer_tool_duration_ms_count{tool="lookup_order"} 2.0
+  tracer_tool_duration_ms_sum{tool="lookup_order"} 226.459
+--- generator stopped (pid 86243) ---
+Verified — the generator serves exactly the metrics Prometheus will pull ($0.044 cost, agent/tool/LLM counts, all live on :9464). Here's the complete turnkey runbook.
+
+Prerequisites
+Docker Desktop running (the stack is containers).
+The Prometheus extra installed: pip install -e ".[prometheus]"
+Step 1 — start something that emits metrics (Terminal 1)
+The stack needs a process exposing /metrics on :9464. Use the live generator I just verified:
+
+
+cd /Users/kaustavmukherjee/PROJECTS/tracer
+python example_codes/10_prometheus_live.py
+Leave it running. It prints metrics live on http://localhost:9464/metrics and keeps driving agent traffic. (In production this is just your real app with PrometheusExporter(port=9464) — the generator is only so the dashboard has live data to show.)
+
+Step 2 — bring up Prometheus + Grafana (Terminal 2)
+
+cd /Users/kaustavmukherjee/PROJECTS/tracer/deploy/observability
+docker compose up -d
+This starts two containers with everything pre-wired:
+
+Prometheus on :9090 — already scraping host.docker.internal:9464 (your generator)
+Grafana on :3000 — datasource + dashboard auto-provisioned
+Step 3 — open the dashboard
+
+http://localhost:3000      login: admin / admin
+→ Dashboards → Tracer folder → "Tracer — LLM & Agent Observability"
+
+No import, no datasource setup — it's provisioned. Give it ~30 seconds for the first scrapes, then panels light up: cost/min, TTFT percentiles, agent success rate, tool round-trips, silent failures, cache hits, PII.
+
+Step 4 — (optional) confirm the scrape is healthy
+
+http://localhost:9090/targets
+The tracer target should read UP. If it's DOWN, the generator in Step 1 isn't running or isn't reachable.
+
+Tear down
+
+docker compose down          # stop stack (keeps data volumes)
+# Ctrl+C in Terminal 1 to stop the generator
+I

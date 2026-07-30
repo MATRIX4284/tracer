@@ -1,0 +1,46 @@
+# Turnkey live-metrics stack for Tracer: Prometheus scrapes your app's /metrics,
+# Grafana charts it with a pre-provisioned dashboard.
+#
+#   cd deploy/observability && docker compose up -d
+#   Grafana:    http://localhost:3000   (admin / admin — the dashboard is auto-loaded)
+#   Prometheus: http://localhost:9090
+#
+# Your app must expose Tracer's Prometheus metrics (default port 9464). See the
+# README. The scrape target is set in prometheus/prometheus.yml.
+services:
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: tracer-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    extra_hosts:
+      # Lets a scrape target of `host.docker.internal` reach an app running on
+      # the host machine (outside Docker) on Linux, as it already does on
+      # Mac/Windows.
+      - "host.docker.internal:host-gateway"
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    container_name: tracer-grafana
+    depends_on:
+      - prometheus
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+
+volumes:
+  prometheus-data:
+  grafana-data:
