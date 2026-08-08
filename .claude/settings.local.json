@@ -13,7 +13,17 @@
       "Bash(.venv/bin/python -c \"import prometheus_client as p; print\\('prometheus_client', p.__version__\\)\")",
       "Bash(.venv/bin/python -c ' *)",
       "Bash(.venv/bin/python -m pytest tests/test_prometheus.py -q)",
-      "Bash(.venv/bin/python example_codes/09_prometheus_mount.py)"
+      "Bash(.venv/bin/python example_codes/09_prometheus_mount.py)",
+      "Bash(env -u ANTHROPIC_API_KEY -u AZURE_FOUNDRY_API_KEY -u AZURE_FOUNDRY_RESOURCE .venv/bin/python example_codes/12_langgraph_real_tokens.py)",
+      "Bash(echo \"exit code: $?\")",
+      "Bash(.venv/bin/python -c \"import build; print\\('build', build.__version__\\)\")",
+      "Bash(.venv/bin/python -c \"import hatchling; print\\('hatchling ok'\\)\")",
+      "Bash(cd /Users/kaustavmukherjee/PROJECTS/tracer *)",
+      "Bash(.venv/bin/python -m build)",
+      "Bash(.venv/bin/python -m twine check dist/*)"
+    ],
+    "additionalDirectories": [
+      "/Users/kaustavmukherjee/PROJECTS/tracer/src/tracer"
     ]
   }
 }

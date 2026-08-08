@@ -1,0 +1,24 @@
+# Build artifacts
+#dist/
+build/
+*.egg-info/
+*.egg
+
+# Bytecode / caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Secrets / local config
+.env
+*.local
+
+# OS / editor
+.DS_Store

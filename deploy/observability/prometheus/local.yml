@@ -1,0 +1,19 @@
+# Minimal Prometheus config for scraping a Tracer app running NATIVELY on this
+# host (Homebrew/binary Prometheus, not Docker). Target is plain localhost.
+#
+#   prometheus --config.file=deploy/observability/prometheus/local.yml
+#
+# (If you run Prometheus in Docker instead, use ../prometheus/prometheus.yml,
+#  whose target is host.docker.internal:9464 — a container can't reach the host
+#  via "localhost".)
+global:
+  scrape_interval: 5s          # fast, so you see data quickly while testing
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: tracer
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["localhost:9464"]     # your running agent
+        labels:
+          service: langgraph-support-agent

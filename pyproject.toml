@@ -8,6 +8,28 @@ version = "0.3.0"
 description = "Observability layer for LLM and agent stacks"
 readme = "README.md"
 requires-python = ">=3.10"
+license = { file = "LICENSE" }
+keywords = [
+    "observability", "llm", "agents", "tracing", "opentelemetry",
+    "prometheus", "langgraph", "langchain", "cost", "tokens",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: System :: Monitoring",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Typing :: Typed",
+]
+# Fill these in before publishing to PyPI:
+# authors = [{ name = "Your Name", email = "you@example.com" }]
+# [project.urls] is defined below.
 # The CORE runtime imports exactly three third-party packages. Everything else
 # — every provider SDK, every framework, the OTLP exporter — is imported lazily
 # and behind a guard, so it is an OPTIONAL extra, never a core dependency. A user
@@ -71,8 +93,33 @@ dev = [
     "prometheus-client>=0.20",
 ]
 
+# Optional: point these at your repo before publishing.
+# [project.urls]
+# Homepage = "https://github.com/you/tracer"
+# Repository = "https://github.com/you/tracer"
+# Issues = "https://github.com/you/tracer/issues"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/tracer"]
+# Non-.py files that MUST ship inside the wheel, or the package breaks at runtime
+# in someone else's project:
+#   * data/pricing.yaml — the cost engine loads it via __file__; without it every
+#     call is priced None.
+#   * py.typed          — PEP 561 marker so downstream type checkers see our types.
+# hatchling includes package data by default; this makes it explicit and durable.
+artifacts = [
+    "src/tracer/data/pricing.yaml",
+    "src/tracer/py.typed",
+]
+
+[tool.hatch.build.targets.sdist]
+# Ship the source needed to rebuild, plus the data the runtime needs.
+include = [
+    "src/tracer",
+    "README.md",
+    "LICENSE",
+    "pyproject.toml",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
