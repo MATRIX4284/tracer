@@ -189,19 +189,60 @@ If **DOWN**: the agent isn't running, or you used `localhost` in Docker (use
 
 ## 5. Install Grafana and load the dashboard
 
-**Install & start (macOS):**
+Run Grafana natively **or** in Docker — pick one. Both land on
+**http://localhost:3000** (login `admin` / `admin`).
+
+### 5a. Grafana native (macOS)
 ```bash
 brew install grafana
-brew services start grafana        # http://localhost:3000  (admin / admin)
+brew services start grafana        # http://localhost:3000
 ```
-*(Docker: `docker run --rm -p 3000:3000 grafana/grafana`. Linux: apt/yum per grafana.com.)*
+*(Linux: apt/yum per grafana.com/docs. Then add the datasource with URL `http://localhost:9090`.)*
 
-**Add the Prometheus datasource:**
+### 5b. Grafana in Docker
+```bash
+docker run -d --name grafana -p 3000:3000 \
+  --add-host=host.docker.internal:host-gateway \
+  grafana/grafana
+```
+The `--add-host` line lets the Grafana container reach a Prometheus running on
+your **host** (needed on Linux; harmless on Mac/Windows). The datasource URL you
+enter then depends on where Prometheus runs — see the next section.
+
+### How Grafana connects to the Prometheus process
+
+**Grafana never scrapes your app.** It only talks to **Prometheus's HTTP API**
+(port `9090`): when you open a panel, Grafana sends the PromQL to
+`http://<prometheus>/api/v1/query_range` and charts the JSON that comes back.
+Prometheus is the one doing the scraping and storing.
+
+```
+ app :9464  ──scraped by──▶  Prometheus :9090  ──HTTP query (PromQL)──▶  Grafana :3000
+             (Prometheus pulls)                  (Grafana asks Prometheus)
+```
+
+So "connecting" Grafana to Prometheus = giving Grafana **one URL**, the address of
+the Prometheus API. That URL changes with where each piece runs:
+
+| Grafana runs… | Prometheus runs… | Datasource URL to enter |
+|---|---|---|
+| native (host) | native (host) | `http://localhost:9090` |
+| **Docker** | native (host) | `http://host.docker.internal:9090` |
+| Docker (same `docker compose`) | Docker (same compose) | `http://prometheus:9090` *(the service name)* |
+| Docker (`docker run`) | Docker (`docker run`) | put both on one `--network` and use `http://<prom-container-name>:9090` |
+| native (host) | Docker (`-p 9090:9090`) | `http://localhost:9090` |
+
+The rule: inside a container, `localhost` means *that container* — so a
+Dockerized Grafana reaches a host Prometheus via `host.docker.internal`, and a
+compose-networked Prometheus via its **service name**, never `localhost`.
+
+### Add the Prometheus datasource
 1. http://localhost:3000 → login `admin` / `admin`.
 2. **Connections → Data sources → Add data source → Prometheus**.
-3. **URL** = `http://localhost:9090` → **Save & test** (expect "Data source is working").
+3. **URL** = the value from the table above → **Save & test** (expect
+   "Successfully queried the Prometheus API").
 
-**Import the dashboard:**
+### Import the dashboard
 1. **Dashboards → New → Import**.
 2. **Upload JSON file** → `deploy/observability/grafana/dashboards/tracer-llm-agents.json`.
 3. Pick your **Prometheus** datasource in the dropdown → **Import**.
@@ -212,6 +253,11 @@ tool round-trips, silent failures, cache misses, PII.
 
 > **TTFT is empty unless you stream.** `tracer_llm_ttft_ms` only fills for streaming
 > calls; non-streaming `create()` has no first-token timing.
+
+> **Persist Grafana** (so dashboards/datasources survive a container restart): add
+> `-v grafana-data:/var/lib/grafana` to the `docker run`. The turnkey compose
+> (§6) already does this and also **auto-provisions** the datasource + dashboard,
+> so you skip the manual steps entirely.
 
 ---
 
@@ -306,3 +352,38 @@ sum by (outcome) (rate(tracer_agent_runs_total[1m]))# agent runs/sec by outcome
 | TTFT / latency panels flat at 0 | offline demo returns instantly; use a real API key (and stream for TTFT) |
 | Metrics undercount vs reality | you set `span_rate < 1.0`; the default keeps every span so counts are exact |
 | gunicorn/uvicorn: metrics missing on some workers | built-in `port=` server is per-process → mount `prom.asgi_app()` in your app so each worker exposes `/metrics`, scrape each |
+
+
+
+Paste these into the expression box at http://localhost:9090/graph and hit Execute. Start with the first one (use the Table tab) to confirm data is flowing, then try the rest (Graph tab).
+
+Sanity check — is data arriving?
+
+tracer_llm_requests_total
+Should show a number climbing with each scrape. If it returns "Empty query result," the target isn't UP yet (check /targets).
+
+Throughput (rates)
+
+sum(rate(tracer_llm_requests_total[1m]))                       # LLM calls / sec
+sum by (outcome) (rate(tracer_agent_runs_total[1m]))           # agent runs/sec by success/fail
+sum by (tool) (rate(tracer_tool_calls_total[1m]))              # tool calls/sec
+Cost
+
+sum(rate(tracer_llm_cost_usd_total[1m])) * 60                  # $ per minute
+sum by (model) (rate(tracer_llm_cost_usd_total[5m])) * 3600    # $ per hour by model
+tracer_llm_cost_usd_total                                      # cumulative $ so far
+Tokens & cache
+
+sum by (kind) (rate(tracer_llm_tokens_total[1m]))             # tokens/sec: input/output/cache_read
+sum(rate(tracer_llm_tokens_total{kind="cache_read"}[5m]))
+  / sum(rate(tracer_llm_tokens_total{kind=~"input|cache_read"}[5m]))   # cache hit ratio (0–1)
+Latency percentiles (from histograms)
+
+histogram_quantile(0.95, sum by (le) (rate(tracer_llm_duration_ms_bucket[5m])))     # LLM call p95 (ms)
+histogram_quantile(0.95, sum by (le, agent) (rate(tracer_agent_duration_ms_bucket[5m])))  # agent time-to-final-answer p95
+histogram_quantile(0.95, sum by (le, tool) (rate(tracer_tool_duration_ms_bucket[5m])))    # tool round-trip p95
+Health & safety
+
+sum(rate(tracer_silent_failures_total[5m]))                   # truncated/refused 200-OK responses
+sum by (error_type) (rate(tracer_errors_total[5m]))           # errors by type
+sum(rate(tracer_cache_suspected_misses_total[5m]))            # prompts that should've cached and didn't
