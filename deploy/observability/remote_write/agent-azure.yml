@@ -1,0 +1,63 @@
+# Prometheus AGENT MODE  ->  Azure Monitor managed Prometheus (remote_write)
+# ==========================================================================
+# Scenario: your LangGraph app runs LOCALLY (laptop / on-prem, OFF Azure). This
+# local agent scrapes its :9464 metrics and PUSHES them to an Azure Monitor
+# workspace (Azure Monitor managed service for Prometheus). You then visualize
+# with Azure Managed Grafana.
+#
+#   export AZURE_TENANT_ID=...        # see AUTH below
+#   export AZURE_CLIENT_ID=...
+#   export AZURE_CLIENT_SECRET=...
+#   prometheus --agent --config.file=deploy/observability/remote_write/agent-azure.yml
+#
+# WHY THIS SHAPE:
+#  * Azure does NOT scrape your laptop (private IP/NAT) — you push outward.  ✔
+#  * Auth is Microsoft Entra ID (Azure AD), NOT an API key / basic_auth.
+#  * The agent runs OFF Azure, so you authenticate with an Entra APP
+#    REGISTRATION (service principal). Managed identity only works when the agent
+#    itself runs inside Azure compute (VM / AKS / Container App).
+
+global:
+  scrape_interval: 15s
+  external_labels:
+    source: local-laptop        # identify THIS sender in the workspace
+    env: dev
+
+scrape_configs:
+  - job_name: tracer
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["localhost:9464"]     # your local LangGraph agent
+
+remote_write:
+  # ── 1. WHERE: the Azure Monitor workspace metrics-ingestion endpoint ──
+  # Copy the exact value from the Azure portal:
+  #   Azure Monitor workspace  ->  the associated Data Collection Endpoint (DCE)
+  #   gives the host; the Data Collection Rule (DCR) gives the immutable id.
+  - url: "https://<DCE-NAME>.<REGION>.ingest.monitor.azure.com/dataCollectionRules/<DCR-IMMUTABLE-ID>/streams/Microsoft-PrometheusMetrics/api/v1/write?api-version=2023-04-24"
+
+    # ── 2. AUTH: Microsoft Entra ID ──────────────────────────────────────
+    # RECOMMENDED (secret-free config): the Azure SDK credential chain. Export
+    # AZURE_TENANT_ID / AZURE_CLIENT_ID / AZURE_CLIENT_SECRET before running the
+    # agent, and the SDK picks them up — NO secret lives in this committed file.
+    azuread:
+      cloud: AzurePublic        # AzureChina / AzureGovernment for sovereign clouds
+      sdk:
+        tenant_id: "<ENTRA_TENANT_ID>"
+
+    # ── ALTERNATIVE: explicit OAuth (Microsoft's documented off-Azure form) ──
+    # Swap the `sdk:` block above for this if you prefer inlined config.
+    # WARNING: it puts the client secret IN this file — then do NOT commit it
+    # (it is covered by .gitignore's *.secret / rename the file accordingly).
+    # azuread:
+    #   cloud: AzurePublic
+    #   oauth:
+    #     client_id: "<APP_CLIENT_ID>"
+    #     client_secret: "<APP_CLIENT_SECRET>"
+    #     tenant_id: "<ENTRA_TENANT_ID>"
+
+    # Backpressure defaults sized for a single laptop uplink.
+    queue_config:
+      capacity: 10000
+      max_shards: 10
+      max_samples_per_send: 2000

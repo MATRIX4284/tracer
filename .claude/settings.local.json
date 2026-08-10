@@ -20,7 +20,9 @@
       "Bash(.venv/bin/python -c \"import hatchling; print\\('hatchling ok'\\)\")",
       "Bash(cd /Users/kaustavmukherjee/PROJECTS/tracer *)",
       "Bash(.venv/bin/python -m build)",
-      "Bash(.venv/bin/python -m twine check dist/*)"
+      "Bash(.venv/bin/python -m twine check dist/*)",
+      "Bash(.venv/bin/python -c \"import yaml; yaml.safe_load\\(open\\('deploy/observability/remote_write/agent.yml'\\)\\); print\\('ok'\\)\")",
+      "Bash(.venv/bin/python -c \"import yaml; d=yaml.safe_load\\(open\\('deploy/observability/remote_write/agent-azure.yml'\\)\\); print\\('valid YAML; remote_write targets:', d['remote_write'][0]['url'][:60]+'...'\\); print\\('auth method: azuread ->', list\\(d['remote_write'][0]['azuread'].keys\\(\\)\\)\\)\")"
     ],
     "additionalDirectories": [
       "/Users/kaustavmukherjee/PROJECTS/tracer/src/tracer"

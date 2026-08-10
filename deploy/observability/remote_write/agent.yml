@@ -1,0 +1,36 @@
+# Prometheus in AGENT MODE: scrape the LOCAL Tracer app, ship the samples to a
+# CLOUD metrics backend over outbound HTTPS. No local storage, no inbound port
+# for anyone to reach — the connection is initiated from here, outward.
+#
+#   prometheus --agent --config.file=deploy/observability/remote_write/agent.yml
+#
+# The cloud never scrapes you. This local agent scrapes localhost:9464 and
+# remote_writes to the cloud, which is why it works from behind NAT / a firewall.
+
+global:
+  scrape_interval: 15s
+  # Identify THIS sender in the cloud, so metrics from many laptops/hosts don't
+  # collide. Change per machine / environment.
+  external_labels:
+    source: local-laptop
+    env: dev
+
+scrape_configs:
+  - job_name: tracer
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["localhost:9464"]     # your running LangGraph agent (local)
+
+remote_write:
+  # ── EDIT THESE THREE ────────────────────────────────────────────────
+  - url: "https://<CLOUD_REMOTE_WRITE_URL>"        # e.g. Grafana Cloud / Mimir / VictoriaMetrics
+    basic_auth:
+      username: "<CLOUD_USERNAME_OR_INSTANCE_ID>"
+      # Put ONLY the token/API key in this file; it is git-ignored. Do NOT inline
+      # the secret here.
+      password_file: "deploy/observability/remote_write/cloud-api-key"
+    # Sensible backpressure defaults for a laptop link:
+    queue_config:
+      capacity: 10000
+      max_shards: 10
+      max_samples_per_send: 2000

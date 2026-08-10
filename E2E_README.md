@@ -19,6 +19,7 @@ queries. Copy-paste throughout.
   [4. Prometheus (Docker)](#4b-start-prometheus-in-docker) ·
   [5. Grafana](#5-install-grafana-and-load-the-dashboard) ·
   [6. Turnkey all-in-one](#6-shortcut-turnkey-docker-stack) ·
+  [7. Local → Cloud (remote_write)](#7-local-agent--cloud-prometheus-remote_write) ·
   [Metrics reference](#reference-every-metric-tracer-exposes) ·
   [Test queries](#reference-test-queries-is-prometheus-working)
 
@@ -273,6 +274,40 @@ docker compose up -d
 # Prometheus: http://localhost:9090
 ```
 Your agent (§3) still runs on the host. Tear down: `docker compose down`.
+
+---
+
+## 7. Local agent → Cloud Prometheus (`remote_write`)
+
+**When your app is local but the metrics backend is in the cloud**, the cloud
+cannot scrape your laptop (Prometheus pulls; your `:9464` is behind NAT/firewall).
+Flip the direction: run a tiny local Prometheus in **agent mode** that scrapes
+`:9464` locally and **pushes** the samples out to the cloud over HTTPS.
+
+```
+your agent :9464 ─scrape (local)→ prometheus --agent ─remote_write (HTTPS out)→ cloud TSDB ←query─ Grafana
+```
+
+1. Put your cloud token in the git-ignored key file:
+   ```bash
+   printf '%s' 'YOUR_CLOUD_API_TOKEN' > deploy/observability/remote_write/cloud-api-key
+   chmod 600 deploy/observability/remote_write/cloud-api-key
+   ```
+2. Edit `deploy/observability/remote_write/agent.yml` — set `url`, `username`,
+   and the per-host `external_labels`.
+3. Run the agent (reuses the Prometheus binary from §4a):
+   ```bash
+   prometheus --agent --config.file=deploy/observability/remote_write/agent.yml
+   ```
+4. Point **Grafana at the cloud** query endpoint (not localhost), then import the
+   dashboard as in §5.
+
+`url`/`username` per backend, verification, and the Grafana Alloy / Pushgateway
+alternatives are in
+[`deploy/observability/remote_write/README.md`](deploy/observability/remote_write/README.md).
+
+> Self-hosted receiver? Start that Prometheus with `--web.enable-remote-write-receiver`.
+> Grafana Cloud / Mimir / VictoriaMetrics accept remote_write out of the box.
 
 ---
 

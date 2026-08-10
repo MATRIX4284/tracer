@@ -19,6 +19,9 @@ env/
 # Secrets / local config
 .env
 *.local
+# remote_write cloud credentials — NEVER commit the token
+cloud-api-key
+*.secret
 
 # OS / editor
 .DS_Store
